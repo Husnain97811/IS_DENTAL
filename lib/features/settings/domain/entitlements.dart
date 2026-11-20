@@ -143,6 +143,10 @@ class Entitlements {
   bool get phoneBooking =>
       cloud && features.contains(LicenseFeature.phoneBooking);
 
+  /// Social media posting — any plan, with the cloud and the
+  /// "Social media posting" add-on.
+  bool get socialPosting => cloud && features.contains(LicenseFeature.social);
+
   /// May phones be connected at all? (Settings → Connected phones)
   bool get pairPhone => ownerPhone || phoneBooking;
 

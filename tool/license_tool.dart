@@ -123,6 +123,9 @@ final _knownFeatures = {
   'reception',
   'ownerapp',
   'phonebook',
+  'social',
+  'socialig', // social posting to Instagram
+  'socialfb', // social posting to Facebook
   _viewOnly,
   ..._switches,
   for (final s in _switches) 'no:$s',
@@ -397,7 +400,24 @@ Future<void> _handleMint(HttpRequest req) async {
   final asked = {
     for (final f in (body['features'] as List? ?? const [])) f.toString(),
   };
-  final unknown = asked.difference(_knownFeatures);
+  // Social posting limits travel as 'socialday:5', 'socialweek:4',
+  // 'socialmonth:16' (only written when they differ from those defaults).
+  final socialLimit = RegExp(r'^social(day|week|month):(\d{1,2})$');
+  for (final f in asked.where(socialLimit.hasMatch)) {
+    final m = socialLimit.firstMatch(f)!;
+    final n = int.parse(m.group(2)!);
+    final max = {'day': 10, 'week': 7, 'month': 31}[m.group(1)]!;
+    if (n < 1 || n > max) {
+      return _json(req, {
+        'ok': false,
+        'error': 'Posts per ${m.group(1)} must be 1 to $max.',
+      });
+    }
+  }
+  final unknown = asked
+      .where((f) => !socialLimit.hasMatch(f))
+      .toSet()
+      .difference(_knownFeatures);
   if (unknown.isNotEmpty) {
     return _json(req, {
       'ok': false,
@@ -432,6 +452,26 @@ Future<void> _handleMint(HttpRequest req) async {
       'ok': false,
       'error': 'Phone booking needs a Cloud licence.',
     });
+  }
+  // Social media posting (Facebook + Instagram through Zernio): any tier,
+  // Basic too — but it needs the cloud.
+  if (features.contains('social') && cloudPackage != 'cloud') {
+    return _json(req, {
+      'ok': false,
+      'error': 'Social media posting needs a Cloud licence.',
+    });
+  }
+  if (features.contains('social') &&
+      !features.contains('socialig') &&
+      !features.contains('socialfb')) {
+    return _json(req, {
+      'ok': false,
+      'error': 'Social media posting: tick Instagram, Facebook or both.',
+    });
+  }
+  // platform ticks and limits mean nothing without the add-on
+  if (!features.contains('social')) {
+    features.removeWhere((f) => f.startsWith('social'));
   }
   // Feature switches: an extra that needs the cloud can't go on an offline
   // licence.
@@ -947,6 +987,17 @@ const _html = r'''
         <label class="check" id="bookBox"><input type="checkbox" id="fPhoneBook">
           <span><b>Phone booking</b> add-on
           <span class="muted">— any plan with Cloud, Basic too. Book appointments (and new patients) from a connected phone.</span></span></label>
+        <label class="check" id="socialBox"><input type="checkbox" id="fSocial">
+          <span><b>Social media posting</b> add-on
+          <span class="muted">— any plan with Cloud. Posts to the clinic's own Facebook Page &amp; Instagram (each connected account costs on Zernio).</span></span></label>
+        <div class="social-opts" id="socialOpts" style="margin:4px 0 10px 30px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center">
+          <label class="check" style="margin:0"><input type="checkbox" id="fSocialIg" checked> <span>Instagram</span></label>
+          <label class="check" style="margin:0"><input type="checkbox" id="fSocialFb" checked> <span>Facebook</span></label>
+          <span class="muted">Posts per</span>
+          <label>day <input type="number" id="socialDay" min="1" max="10" value="5" style="width:56px"></label>
+          <label>week <input type="number" id="socialWeek" min="1" max="7" value="4" style="width:56px"></label>
+          <label>month <input type="number" id="socialMonth" min="1" max="31" value="16" style="width:56px"></label>
+        </div>
 
         <div class="switches" id="swBox">
           <div class="sw-head"><b>Feature switches</b>
@@ -1138,6 +1189,13 @@ function pickExisting(){
     $('fReception').checked = (c.features||[]).includes('reception');
     $('fOwnerApp').checked = (c.features||[]).includes('ownerapp');
     $('fPhoneBook').checked = (c.features||[]).includes('phonebook');
+    $('fSocial').checked = (c.features||[]).includes('social');
+    { const f = c.features||[];
+      const hasPick = f.includes('socialig') || f.includes('socialfb'); // older licences: both
+      $('fSocialIg').checked = !hasPick || f.includes('socialig');
+      $('fSocialFb').checked = !hasPick || f.includes('socialfb');
+      const lim = (k, d) => { const x = f.find(v => v.startsWith('social'+k+':')); return x ? x.split(':')[1] : d; };
+      $('socialDay').value = lim('day', 5); $('socialWeek').value = lim('week', 4); $('socialMonth').value = lim('month', 16); }
     $('fViewOnly').checked = (c.features||[]).includes('viewonly');
     checkAddon();
     fillSwitches(c.features||[]);
@@ -1160,7 +1218,19 @@ function checkAddon(){
   $('fPhoneBook').disabled = !book;
   if(!book) $('fPhoneBook').checked = false;
   $('bookBox').classList.toggle('off', !book);
+  // Social media posting: any tier, Cloud only.
+  $('fSocial').disabled = !book;
+  if(!book) $('fSocial').checked = false;
+  $('socialBox').classList.toggle('off', !book);
+  socialOpts();
 }
+// The platform ticks and limits only matter while the add-on is ticked.
+function socialOpts(){
+  const on = $('fSocial').checked && !$('fSocial').disabled;
+  for (const id of ['fSocialIg','fSocialFb','socialDay','socialWeek','socialMonth']) $(id).disabled = !on;
+  $('socialOpts').style.opacity = on ? '1' : '.45';
+}
+$('fSocial').addEventListener('change', socialOpts);
 $('tier').addEventListener('change', checkAddon);
 $('cloudPackage').addEventListener('change', checkAddon);
 
@@ -1255,6 +1325,7 @@ function render(){
         const addon = ((c.features||[]).includes('reception') ? `<span class="pill p-addon">+reception</span>` : '')
                     + ((c.features||[]).includes('ownerapp') ? `<span class="pill p-addon">+owner app</span>` : '')
                     + ((c.features||[]).includes('phonebook') ? `<span class="pill p-addon">+phone booking</span>` : '')
+                    + ((c.features||[]).includes('social') ? `<span class="pill p-addon">+social${(c.features||[]).includes('socialig') && !(c.features||[]).includes('socialfb') ? ' (IG)' : (c.features||[]).includes('socialfb') && !(c.features||[]).includes('socialig') ? ' (FB)' : ''}</span>` : '')
                     + (() => { const f = c.features||[];
                         const ex = f.filter(x=>SWITCHES.some(s=>s[0]===x)).length, off = f.filter(x=>x.startsWith('no:')).length;
                         return (ex ? `<span class="pill p-addon">+${ex} extra</span>` : '')
@@ -1328,6 +1399,8 @@ function preflight(){
       warn.push(`Owner phone app add-on removed — connected phones stop working.`);
     if(c && (c.features||[]).includes('phonebook') && !$('fPhoneBook').checked)
       warn.push(`Phone booking add-on removed — booking from connected phones stops.`);
+    if(c && (c.features||[]).includes('social') && !$('fSocial').checked)
+      warn.push(`Social media posting add-on removed — posting stops (connected accounts stay on Zernio until you remove them there).`);
     const turnedOff = SWITCHES.filter(([k])=>{ const el=$('sw_'+k); return !el.disabled && !el.checked && planHas(k)
       && !(c && (c.features||[]).includes('no:'+k)); }).map(s=>s[1]);
     if(turnedOff.length) warn.push(`Switched off: <b>${turnedOff.join(', ')}</b>.`);
@@ -1439,6 +1512,13 @@ async function mint(){
       ...($('fReception').checked ? ['reception'] : []),
       ...($('fOwnerApp').checked ? ['ownerapp'] : []),
       ...($('fPhoneBook').checked ? ['phonebook'] : []),
+      ...($('fSocial').checked ? ['social',
+        ...($('fSocialIg').checked ? ['socialig'] : []),
+        ...($('fSocialFb').checked ? ['socialfb'] : []),
+        ...(+$('socialDay').value !== 5 ? ['socialday:' + (+$('socialDay').value)] : []),
+        ...(+$('socialWeek').value !== 4 ? ['socialweek:' + (+$('socialWeek').value)] : []),
+        ...(+$('socialMonth').value !== 16 ? ['socialmonth:' + (+$('socialMonth').value)] : []),
+      ] : []),
       ...switchFeatures(),
     ],
   };

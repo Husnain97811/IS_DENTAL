@@ -4,10 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sizer/sizer.dart';
 import '../../../../core/constants/views.dart';
-import '../../../../core/utils/save_to_downloads.dart';
-import '../../../patients/data/photo_compare_image.dart';
-import '../../../patients/data/xray_vault.dart';
-import '../../data/showcase_cases.dart';
 
 /// Turns a case into a ready-to-post picture: pick the shape (square,
 /// portrait, wide), the brand colour, edit the headline, see a live

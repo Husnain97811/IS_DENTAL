@@ -23,14 +23,25 @@ class Perm {
   /// screen. Also needs the plan (Premium, or Standard with the add-on).
   static const callPatients = 'callPatients';
 
+  /// Settings → Social media: connect Facebook / Instagram, send a test post,
+  /// make and cancel posting plans. Also needs the licence add-on.
+  static const scheduleSocial = 'scheduleSocial';
+
   /// Detailed Reporting Hub. Admins only, and only when the owner allows it
   /// (Settings → Detailed Reporting Hub). Deliberately NOT in [all]: the
   /// roles grid would offer it to clinicians and receptionists, who may
   /// never have it.
   static const viewReportingHub = 'viewReportingHub';
 
+  /// Reception screen setup (side menu → Reception). Owner only — never in
+  /// [all], so the roles grid never offers it.
+  static const setupReception = 'setupReception';
+
   /// Permissions only an admin can be given.
   static const adminOnly = {viewReportingHub};
+
+  /// Permissions only the owner has, whatever is stored.
+  static const ownerOnly = {setupReception};
 
   static const all = [
     viewFinancials,
@@ -48,6 +59,7 @@ class Perm {
     editExpenses,
     viewExpenses,
     callPatients,
+    scheduleSocial,
   ];
 
   static String label(String key) => switch (key) {
@@ -66,7 +78,9 @@ class Perm {
     editExpenses => 'Edit & delete expenses',
     viewExpenses => 'View expense totals & profit',
     callPatients => 'Call patients',
+    scheduleSocial => 'Social media posting',
     viewReportingHub => 'See Detailed Reporting Hub',
+    setupReception => 'Set up the reception screen',
     _ => key,
   };
 
@@ -99,6 +113,9 @@ class Perm {
     callPatients =>
       'Call the next patient to the doctor. The name shows on the '
           'reception screen and is announced.',
+    scheduleSocial =>
+      'Connect the clinic\'s Facebook Page and Instagram, and plan posts of '
+          'Showcase cases. Only on licences with Social media posting.',
     viewReportingHub =>
       'Open the full-screen Hub: every money figure, each dentist, branches '
           'and system health. Protected by the admin\'s own Hub PIN.',
@@ -143,6 +160,9 @@ final canProvider = Provider.family<bool, String>((ref, key) {
   final role = ref.watch(authControllerProvider)?.role;
   if (role == null) return false;
   if (role == AppRole.owner) return true;
+
+  // Owner-only permissions: nobody else, whatever is stored.
+  if (Perm.ownerOnly.contains(key)) return false;
 
   // Admin-only permissions can't be given to anyone else, whatever is stored.
   if (Perm.adminOnly.contains(key) && role != AppRole.admin) return false;

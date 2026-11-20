@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:is_dental/core/shell/widgets/account_chip.dart';
 import 'package:is_dental/features/calls/data/call_board.dart';
 import 'package:is_dental/features/hub/presentation/hub_entry.dart';
 import '../../constants/views.dart';
@@ -28,6 +29,8 @@ const _kNoSearch = {
   AppRoutes.settings,
   AppRoutes.reports,
   AppRoutes.whatsapp,
+  AppRoutes.social,
+  AppRoutes.receptionSetup,
 };
 
 class _Notif {
@@ -531,6 +534,8 @@ class _AppTopbarState extends ConsumerState<AppTopbar> {
                       SizedBox(width: gap),
                       _primaryButton(context, ref, compact: compact),
                     ],
+                    SizedBox(width: gap),
+                    AccountChip(compact: compact),
                   ],
                 ),
               );

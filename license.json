@@ -5,15 +5,15 @@
   "cloudPackage": "cloud",
   "maxBranches": 2,
   "maxUsers": 4,
-  "issuedAt": "2026-11-11T16:51:58.116501Z",
-  "expiresAt": "2027-11-11T16:51:58.116501Z",
+  "issuedAt": "2026-11-20T13:12:08.450954Z",
+  "expiresAt": "2027-11-21T13:12:08.450954Z",
   "machineFingerprint": "ANY",
   "features": [
     "ownerapp",
     "phonebook",
     "reception",
-    "viewonly"
+    "social"
   ],
-  "signature": "NKUV7xz3JaLpxdVsnlpfEM6yUZymsyPI3mG9M8z9Vu1RER5GrjMzK2I8Y8ymjR6IHNIKrHQU4wzlVwJmazE/Dta4zxnY/Y8BrSEFe6gwuREV+Msv9KWGqn17NF8mZ9onxYjY4NMj3eOYF2dxJZJAsVAjJUrE5ys+uPVv2UOZPg39H/iHM5v1e5iUbgdfJ7r8BeCZl+HbM1HSNau5AnFRXyTueIpq98KPLYGp3FMFQPCIu8bKx6XwfWfkvNx4xNVnryjbNu2e15bgfO/LZe7TWBsW8lY28/omJzAgznKQMR7cGmDHNJk2TCVrS/NIyEBArzK8C+qhwKnIKWZmm8+FIg==",
+  "signature": "YwoaiP/xyWgW7XhyxhAsSGwgMbZSEaMO2e3lBofaCMFDzgmaCSFyb4dyMDxcclWaWd8RLbO8N1zDAzXMUwPYXf3ghuoSl03MbW06w2lU/J8qEz4Wb2684X1I7E/UXrzcfYcMl0CfayWbCEb8s8CdjzCg0+66noEA0ybumkZn5epA4zb7qEIwwkBZCd9cmasYp20cedb8r/Hv/97U5IBAWe3Syqo2jlUlUoHKXk/rn+TlxlrbTeLQl3I+11BY9LGzGueYAiaUlRHl1RvpMDRyAlimAMoiErLftEOw2MmjygdZ0c4uBUeeG7FGv1iR7Xvg7zmWee6t2GTJy7iyTFIPDA==",
   "maxDevices": 2
 }

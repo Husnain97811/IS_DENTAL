@@ -118,6 +118,16 @@ const kNavDestinations = <NavDestination>[
     primaryAction: '',
     drawer: DrawerKind.none,
   ),
+  NavDestination(
+    route: AppRoutes.social,
+    icon: Icons.campaign_rounded,
+    label: 'Social Media',
+    group: NavGroup.operations,
+    title: 'Social Media',
+    subtitle: 'Facebook & Instagram posting plans',
+    primaryAction: '',
+    drawer: DrawerKind.none,
+  ),
   // NavDestination(
   //   route: AppRoutes.inventory,
   //   icon: Icons.inventory_2_rounded,
@@ -136,6 +146,16 @@ const kNavDestinations = <NavDestination>[
     title: 'Reports & Analytics',
     subtitle: 'Practice performance',
     primaryAction: 'Export Report',
+    drawer: DrawerKind.none,
+  ),
+  NavDestination(
+    route: AppRoutes.receptionSetup,
+    icon: Icons.tv_rounded,
+    label: 'Reception',
+    group: NavGroup.system,
+    title: 'Reception Screen',
+    subtitle: 'The waiting-room TV',
+    primaryAction: '',
     drawer: DrawerKind.none,
   ),
   NavDestination(
@@ -161,6 +181,8 @@ const kRoutePerm = <String, String>{
   AppRoutes.expenses: Perm.viewExpenses,
   AppRoutes.showcase: Perm.exportXrays,
   AppRoutes.reports: Perm.viewFinancials,
+  AppRoutes.social: Perm.scheduleSocial,
+  AppRoutes.receptionSetup: Perm.setupReception,
 };
 
 /// Licence gate + role permission per route.
@@ -179,6 +201,8 @@ bool navAllowed(String route, Entitlements ent, bool Function(String) can) {
     // switched off by Inover Studio → gone from the menu (a Basic clinic
     // still sees it with a lock — that one is an upgrade, see navLocked)
     AppRoutes.showcase => !ent.switchedOff(LicenseFeature.photos),
+    AppRoutes.social => ent.socialPosting,
+    AppRoutes.receptionSetup => ent.patientCall,
     _ => true,
   };
   if (!licensed) return false;

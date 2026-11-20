@@ -14,4 +14,6 @@ class AppRoutes {
   static const whatsapp = '/whatsapp';
   static const expenses = '/expenses';
   static const showcase = '/showcase';
+  static const social = '/social';
+  static const receptionSetup = '/reception-setup';
 }

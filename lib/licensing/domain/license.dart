@@ -20,6 +20,10 @@ class LicenseFeature {
   /// too — with the cloud; ticked in the licence tool at renewal.
   static const phoneBooking = 'phonebook';
 
+  /// Social media posting (Facebook Page + Instagram through Zernio). Any
+  /// plan with the cloud; ticked in the licence tool.
+  static const social = 'social';
+
   // ── Feature switches (licence tool → "Feature switches") ──
   // Plan default = Standard and Premium have them, Basic doesn't (Drive:
   // every plan). 'reminders' = an extra, 'no:reminders' = switched off.
@@ -52,7 +56,7 @@ class LicenseFeature {
     driveBackup: 'Google Drive backup',
   };
 
-  static const all = {reception, ownerApp, phoneBooking, viewOnly};
+  static const all = {reception, ownerApp, phoneBooking, viewOnly, social};
 }
 
 class License {

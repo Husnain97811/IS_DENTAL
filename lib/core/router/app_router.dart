@@ -10,6 +10,8 @@ import 'package:is_dental/features/hub/presentation/reporting_hub_screen.dart';
 import 'package:is_dental/features/drive/data/drive_sync.dart';
 import 'package:is_dental/features/reception/data/reception_mode.dart';
 import 'package:is_dental/features/reception/presentation/reception_screen.dart';
+import 'package:is_dental/features/reception/presentation/reception_setup_screen.dart';
+import 'package:is_dental/features/social/presentation/social_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier(0);
@@ -70,6 +72,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           }
           if (!ent.bookingRequests &&
               loc.startsWith('${AppRoutes.dashboard}/requests')) {
+            return AppRoutes.dashboard;
+          }
+          // Social media: the licence add-on (the screen also says so)
+          if (!ent.socialPosting && loc.startsWith(AppRoutes.social)) {
+            return AppRoutes.dashboard;
+          }
+          // Reception setup: owner only, plan with patient call
+          if (loc.startsWith(AppRoutes.receptionSetup) &&
+              (!ent.patientCall ||
+                  ref.read(authControllerProvider)?.role != AppRole.owner)) {
             return AppRoutes.dashboard;
           }
           if (loc.startsWith(kHubRoute)) {
@@ -202,6 +214,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.social,
+                builder: (c, s) => const SocialScreen(),
+              ),
+            ],
+          ),
           // StatefulShellBranch(
           //   routes: [
           //     GoRoute(
@@ -215,6 +235,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: AppRoutes.reports,
                 builder: (c, s) => const ReportsScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.receptionSetup,
+                builder: (c, s) => const ReceptionSetupScreen(),
               ),
             ],
           ),

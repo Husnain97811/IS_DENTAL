@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:is_dental/features/drive/presentation/drive_panel.dart';
 import 'package:is_dental/features/phones/presentation/phones_panel.dart';
-import 'package:is_dental/features/reception/presentation/reception_panel.dart';
 import 'package:is_dental/features/settings/presentaion/widgets/xray_transfer_panel.dart';
 
 import 'package:qr_flutter/qr_flutter.dart';
@@ -28,6 +27,16 @@ class _S extends ConsumerState<SettingsScreen> {
 
   /// Space between panels in a column.
   static const _gap = 18.0;
+
+  /// The open section — kept while the app is open, so coming back to
+  /// Settings lands where you left it.
+  static String _lastSection = 'clinic';
+  String _section = _lastSection;
+
+  void _open(String key) => setState(() {
+    _section = key;
+    _lastSection = key;
+  });
 
   @override
   void dispose() {
@@ -105,9 +114,10 @@ class _S extends ConsumerState<SettingsScreen> {
       ),
     );
 
-    return DentPanel(
-      title: 'My Profile',
-      subtitle: 'Your account details',
+    return _Card(
+      icon: Icons.person_rounded,
+      title: 'My profile',
+      subtitle: 'Your login on this clinic',
       child: Column(
         children: [
           Padding(
@@ -286,71 +296,242 @@ class _S extends ConsumerState<SettingsScreen> {
     final canBackup = ref.watch(canProvider(Perm.manageBackup));
     final canExportXrays = ref.watch(canProvider(Perm.exportXrays));
 
-    // ── left: the clinic, its plan and what patients see ──
-    final left = _stack([
-      if (!isOwner) _myProfileCard(d, session),
-      _profilePanel(d),
-      if (isOwner) const LicencePanel(),
-      if (isOwner && ent.pairPhone) const PhonesPanel(),
-      if (isOwner && ent.patientCall) const ReceptionPanel(),
-      if (ent.clinicQr) _patientAppPanel(d),
-      _appearancePanel(d, isDark),
-    ]);
+    // The sections, in order. A section the signed-in person has nothing
+    // in is not shown at all. Panels are only BUILT for the open section.
+    final sections = <_Section>[
+      _Section(
+        key: 'clinic',
+        label: 'Clinic',
+        icon: Icons.local_hospital_rounded,
+        blurb:
+            'Your clinic\'s details and the QR patients scan to link the app',
+        show: true,
+        left: () => [
+          if (!isOwner) _myProfileCard(d, session),
+          _profilePanel(d),
+        ],
+        right: () => [if (ent.clinicQr) _patientAppPanel(d)],
+      ),
+      _Section(
+        key: 'licence',
+        label: 'Licence & plan',
+        icon: Icons.workspace_premium_rounded,
+        blurb: 'Your DentOS plan, add-ons and renewal',
+        show: isOwner,
+        left: () => [const LicencePanel()],
+      ),
+      _Section(
+        key: 'staff',
+        label: 'Staff & roles',
+        icon: Icons.groups_rounded,
+        blurb: 'Who can sign in, and what each role is allowed to do',
+        show: canManageStaff,
+        left: () => [_staffPanel(d)],
+        full: () => [if (isOwner) const PermissionsPanel()],
+      ),
+      _Section(
+        key: 'branches',
+        label: 'Branches & hours',
+        icon: Icons.store_mall_directory_rounded,
+        blurb: 'Your locations and when each one is open',
+        show: true,
+        left: () => [
+          if (isOwner) _branchesPanel(d),
+          if (!isOwner) _hoursPanel(d),
+        ],
+        right: () => [if (isOwner) _hoursPanel(d)],
+      ),
+      _Section(
+        key: 'devices',
+        label: 'Devices & phones',
+        icon: Icons.devices_rounded,
+        blurb: 'Computers using this clinic, and phones connected to it',
+        show: isOwner,
+        left: () => [const DevicesPanel()],
+        right: () => [if (ent.pairPhone) const PhonesPanel()],
+      ),
+      _Section(
+        key: 'data',
+        label: 'Data & backup',
+        icon: Icons.cloud_done_rounded,
+        blurb: 'Cloud sync, export, restore, Google Drive and X-ray transfer',
+        show: ent.cloud || (ent.sync && canBackup) || isOwner || canExportXrays,
+        left: () => [if (ent.cloud) _dataPanel(d)],
+        right: () => [
+          if (ent.sync && canBackup) const DrivePanel(),
+          if (isOwner || canExportXrays) const XrayTransferPanel(),
+        ],
+      ),
+      _Section(
+        key: 'look',
+        label: 'Appearance',
+        icon: Icons.palette_rounded,
+        blurb: 'Theme and auto-logout on this computer',
+        show: true,
+        left: () => [_appearancePanel(d, isDark)],
+      ),
+    ].where((s) => s.show).toList();
 
-    // ── right: people, places and data ──
-    final right = _stack([
-      if (canManageStaff) _staffPanel(d),
-      if (isOwner) _branchesPanel(d),
-      _hoursPanel(d),
-      if (isOwner) const DevicesPanel(),
-      _dataPanel(d),
-      if (ent.sync && canBackup) const DrivePanel(),
-      if (isOwner || canExportXrays) const XrayTransferPanel(),
-    ]);
+    final current = sections.firstWhere(
+      (s) => s.key == _section,
+      orElse: () => sections.first,
+    );
+    // built here (not in the LayoutBuilder) — only the open section's panels
+    final left = current.left();
+    final right = current.right();
+    final full = current.full();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(26, 24, 26, 40),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Settings', style: Theme.of(context).textTheme.displayLarge),
-          const SizedBox(height: 4),
-          Text(
-            'Clinic profile, appearance, staff & data.',
-            style: TextStyle(color: d.text3, fontSize: 10.sp),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // _header(d, session),
+              // const SizedBox(height: 20),
+              _SectionTabs(
+                sections: sections,
+                current: current.key,
+                onSelect: _open,
+              ),
+              const SizedBox(height: 20),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, .015),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: child,
+                  ),
+                ),
+                layoutBuilder: (cur, prev) => Stack(
+                  alignment: Alignment.topCenter,
+                  children: [...prev, if (cur != null) cur],
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(current.key),
+                  child: _columns(left, right, full),
+                ),
+              ),
+            ],
           ),
-          SizedBox(height: 2.2.h),
-          LayoutBuilder(
-            builder: (context, c) {
-              if (c.maxWidth < 900) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    left,
-                    const SizedBox(height: _gap),
-                    right,
-                  ],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: left),
-                  const SizedBox(width: _gap),
-                  Expanded(child: right),
-                ],
-              );
-            },
-          ),
-          // Owner only: the roles grid needs the full width to stay readable.
-          if (isOwner) ...[
-            const SizedBox(height: _gap),
-            const PermissionsPanel(),
-          ],
-        ],
+        ),
       ),
     );
   }
+
+  /// Title, a one-line description, and who is signed in.
+  Widget _header(DentColors d, AuthSession? session) {
+    String roleLabel(AppRole r) => switch (r) {
+      AppRole.owner => 'Owner',
+      AppRole.admin => 'Admin',
+      AppRole.clinician => 'Clinician',
+      AppRole.receptionist => 'Receptionist',
+    };
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        // Expanded(
+        //   child: Column(
+        //     crossAxisAlignment: CrossAxisAlignment.start,
+        //     children: [
+        //       // Text('Settings', style: Theme.of(context).textTheme.displayLarge),
+        //       // const SizedBox(height: 4),
+        //       // Text(
+        //       //   'Clinic profile, plan, staff, devices and data.',
+        //       //   style: TextStyle(color: d.text3, fontSize: 10.sp),
+        //       // ),
+        //   ),
+        // ),
+        if (session != null)
+          PopupMenuButton<String>(
+            tooltip: 'Account',
+            position: PopupMenuPosition.under,
+            offset: const Offset(0, 6),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            onSelected: (v) {
+              if (v == 'out') _signOut();
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'out',
+                child: Row(
+                  children: [
+                    Icon(Icons.logout_rounded, size: 18, color: d.alert),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Sign out',
+                      style: TextStyle(color: d.alert, fontSize: 10.sp),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+              decoration: BoxDecoration(
+                color: d.surface,
+                borderRadius: BorderRadius.circular(40),
+                border: Border.all(color: d.line),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: d.ice.withValues(alpha: .14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      session.initials,
+                      style: TextStyle(
+                        color: d.ice,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 9.5.sp,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        session.fullName,
+                        style: TextStyle(
+                          color: d.text1,
+                          fontSize: 10.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        '${roleLabel(session.role)}  ▾',
+                        style: TextStyle(color: d.text3, fontSize: 8.5.sp),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// One centred column: no short card beside a tall one, no gaps. The
+  /// full-width items (the permissions grid) come last.
+  Widget _columns(List<Widget> left, List<Widget> right, List<Widget> full) =>
+      _stack([...left, ...right, ...full]);
 
   Widget _hoursPanel(DentColors d) {
     final session = ref.watch(authControllerProvider);
@@ -366,8 +547,9 @@ class _S extends ConsumerState<SettingsScreen> {
         : branches.where((b) => b.uuid == session?.branchId).toList();
 
     if (visible.isEmpty) {
-      return DentPanel(
-        title: 'Clinic Hours',
+      return _Card(
+        icon: Icons.schedule_rounded,
+        title: 'Clinic hours',
         subtitle: 'Working hours & days per branch',
         child: Padding(
           padding: const EdgeInsets.all(18),
@@ -383,8 +565,9 @@ class _S extends ConsumerState<SettingsScreen> {
         '${(mins ~/ 60).toString().padLeft(2, '0')}:${(mins % 60).toString().padLeft(2, '0')}';
     const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-    return DentPanel(
-      title: 'Clinic Hours',
+    return _Card(
+      icon: Icons.schedule_rounded,
+      title: 'Clinic hours',
       subtitle: 'Working hours & days per branch',
       child: Column(
         children: [
@@ -697,13 +880,57 @@ class _S extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _profilePanel(DentColors d) => DentPanel(
-    title: 'Clinic Profile',
-    child: Column(
+  /// The clinic's details are fixed at setup — shown as text, not as
+  /// greyed-out boxes that look editable.
+  Widget _profilePanel(DentColors d) {
+    final p = ref.watch(clinicProfileProvider).value;
+    String v(String? x) => (x ?? '').trim();
+    return _Card(
+      icon: Icons.storefront_rounded,
+      title: 'Clinic profile',
+      subtitle: 'Set during clinic setup — contact Inover Studio to change',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.lock_outline_rounded, size: 14, color: d.text4),
+          const SizedBox(width: 5),
+          Text(
+            'Locked',
+            style: TextStyle(color: d.text4, fontSize: 9.sp),
+          ),
+        ],
+      ),
+      child: Column(
+        children: [
+          _infoRow(d, 'Clinic name', v(p?.name)),
+          _infoRow(d, 'Branch', v(p?.branch)),
+          _infoRow(d, 'Currency', v(p?.currency)),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(DentColors d, String label, String value) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+    decoration: BoxDecoration(
+      border: Border(top: BorderSide(color: d.line)),
+    ),
+    child: Row(
       children: [
-        _fieldRowLocked(d, 'Clinic Name', 'Set during clinic setup', _name),
-        _fieldRowLocked(d, 'Branch', 'Set during clinic setup', _branch),
-        _fieldRowLocked(d, 'Currency', 'Billing currency', _currency),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(color: d.text2, fontSize: 10.sp),
+          ),
+        ),
+        Text(
+          value.isEmpty ? 'Not set' : value,
+          style: TextStyle(
+            color: value.isEmpty ? d.text4 : d.text1,
+            fontSize: 10.sp,
+            fontWeight: value.isEmpty ? FontWeight.w400 : FontWeight.w600,
+          ),
+        ),
       ],
     ),
   );
@@ -711,9 +938,38 @@ class _S extends ConsumerState<SettingsScreen> {
   Widget _patientAppPanel(DentColors d) {
     final profile = ref.watch(clinicProfileProvider).value;
     final clinicCode = profile?.clinicId ?? '';
-    return DentPanel(
+
+    Future<void> copy() async {
+      await Clipboard.setData(ClipboardData(text: clinicCode));
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Clinic ID copied.')));
+      }
+    }
+
+    Future<void> printPoster() async {
+      try {
+        await Printing.layoutPdf(
+          onLayout: (_) => buildClinicQrPdf(
+            clinicName: profile?.name ?? 'Clinic',
+            clinicCode: clinicCode,
+            payload: buildClinicQrPayload(clinicId: clinicCode),
+          ),
+        );
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('Print failed: $e')));
+        }
+      }
+    }
+
+    return _Card(
+      icon: Icons.qr_code_2_rounded,
       title: 'Clinic QR & ID',
-      subtitle: 'Use for patient linking',
+      subtitle: 'Patients scan this in the DentOS app to link to your clinic',
       child: clinicCode.isEmpty
           ? Padding(
               padding: const EdgeInsets.all(18),
@@ -722,107 +978,66 @@ class _S extends ConsumerState<SettingsScreen> {
                 style: TextStyle(color: d.text4, fontSize: 9.5.sp),
               ),
             )
-          : Padding(
+          : Container(
               padding: const EdgeInsets.all(18),
-              child: Column(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: d.line)),
+              ),
+              child: Wrap(
+                spacing: 22,
+                runSpacing: 16,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: d.line),
-                      ),
-                      child: QrImageView(
-                        data: buildClinicQrPayload(clinicId: clinicCode),
-                        size: 160,
-                        backgroundColor: Colors.white,
-                      ),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: d.line),
+                    ),
+                    child: QrImageView(
+                      data: buildClinicQrPayload(clinicId: clinicCode),
+                      size: 112,
+                      backgroundColor: Colors.white,
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'CLINIC ID',
-                    style: TextStyle(
-                      color: d.text4,
-                      fontSize: 8.5.sp,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: .8,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  SelectableText(
-                    clinicCode,
-                    style: TextStyle(
-                      color: d.text1,
-                      fontSize: 12.sp,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: d.text2,
-                            side: BorderSide(color: d.line),
-                            minimumSize: const Size(0, 44),
-                          ),
-                          onPressed: () async {
-                            await Clipboard.setData(
-                              ClipboardData(text: clinicCode),
-                            );
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Clinic ID copied.'),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          label: Text(
-                            'Copy ID',
-                            style: TextStyle(fontSize: 10.sp),
-                          ),
+                      Text(
+                        'CLINIC ID',
+                        style: TextStyle(
+                          color: d.text4,
+                          fontSize: 8.sp,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .8,
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: d.ice,
-                            foregroundColor: AppPalette.onAccent,
-                            minimumSize: const Size(0, 44),
-                          ),
-                          onPressed: () async {
-                            try {
-                              await Printing.layoutPdf(
-                                onLayout: (_) => buildClinicQrPdf(
-                                  clinicName: profile?.name ?? 'Clinic',
-                                  clinicCode: clinicCode,
-                                  payload: buildClinicQrPayload(
-                                    clinicId: clinicCode,
-                                  ),
-                                ),
-                              );
-                            } catch (e) {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('Print failed: $e')),
-                                );
-                              }
-                            }
-                          },
-                          icon: const Icon(Icons.print_rounded, size: 16),
-                          label: Text(
-                            'Print',
-                            style: TextStyle(fontSize: 10.sp),
-                          ),
+                      const SizedBox(height: 3),
+                      SelectableText(
+                        clinicCode,
+                        style: TextStyle(
+                          color: d.text1,
+                          fontSize: 12.5.sp,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .6,
                         ),
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _btn(d, 'Copy ID', Icons.copy_rounded, copy),
+                          _btn(
+                            d,
+                            'Print QR poster',
+                            Icons.print_rounded,
+                            printPoster,
+                            kind: _BtnKind.primary,
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -832,8 +1047,10 @@ class _S extends ConsumerState<SettingsScreen> {
     );
   }
 
-  Widget _appearancePanel(DentColors d, bool isDark) => DentPanel(
+  Widget _appearancePanel(DentColors d, bool isDark) => _Card(
+    icon: Icons.palette_rounded,
     title: 'Appearance',
+    subtitle: 'Only on this computer',
     child: Column(
       children: [
         _toggleRow(
@@ -855,8 +1072,9 @@ class _S extends ConsumerState<SettingsScreen> {
     final maxUsers = ref.watch(maxUsersProvider);
     final count = ref.watch(totalStaffCountProvider).value ?? 0;
     final atLimit = count >= maxUsers;
-    return DentPanel(
-      title: 'Staff & Roles',
+    return _Card(
+      icon: Icons.groups_rounded,
+      title: 'Staff & roles',
       subtitle: '$count / $maxUsers seats used',
       trailing: atLimit
           ? null
@@ -906,7 +1124,8 @@ class _S extends ConsumerState<SettingsScreen> {
     final maxBranches = ref.watch(maxBranchesProvider);
     final count = branches.value?.length ?? 0;
     final atLimit = count >= maxBranches;
-    return DentPanel(
+    return _Card(
+      icon: Icons.store_mall_directory_rounded,
       title: 'Branches',
       subtitle: '$count / $maxBranches locations',
       trailing: OutlinedButton.icon(
@@ -951,68 +1170,6 @@ class _S extends ConsumerState<SettingsScreen> {
       ),
     );
   }
-
-  Widget _fieldRowLocked(
-    DentColors d,
-    String title,
-    String sub,
-    TextEditingController c,
-  ) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-    decoration: BoxDecoration(
-      border: Border(bottom: BorderSide(color: d.line)),
-    ),
-    child: Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: d.text1,
-                      fontSize: 10.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(Icons.lock_outline_rounded, size: 13, color: d.text4),
-                ],
-              ),
-              Text(
-                sub,
-                style: TextStyle(color: d.text3, fontSize: 9.sp),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(
-          width: 220,
-          child: TextField(
-            controller: c,
-            enabled: false,
-            style: TextStyle(fontSize: 10.sp, color: d.text3),
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: d.surface2,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-              disabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: d.line),
-              ),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 
   Widget _toggleRow(
     DentColors d,
@@ -1077,6 +1234,7 @@ class _S extends ConsumerState<SettingsScreen> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              const SizedBox(height: 2),
               Text(
                 sub,
                 style: TextStyle(color: d.text3, fontSize: 9.sp),
@@ -1084,111 +1242,129 @@ class _S extends ConsumerState<SettingsScreen> {
             ],
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 16),
         action,
       ],
     ),
   );
 
+  /// Cloud: sync, export and restore. Only on cloud installs.
   Widget _dataPanel(DentColors d) {
-    final ent = ref.watch(entitlementsProvider);
     final canBackup = ref.watch(canProvider(Perm.manageBackup));
-    final label = TextStyle(fontSize: 9.5.sp);
-
-    return DentPanel(
-      title: 'Data & Backup',
+    return _Card(
+      icon: Icons.cloud_rounded,
+      title: 'Cloud',
+      subtitle: 'Sync, export and restore this clinic\'s data',
       child: Column(
         children: [
-          // ── Cloud Sync — offline installs have no cloud to sync to ──
-          if (ent.cloud)
-            _dataRow(
-              d,
-              title: 'Cloud Sync',
-              sub: 'Push all local data to Cloud',
-              action: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: d.ice,
-                  foregroundColor: AppPalette.onAccent,
-                ),
-                onPressed: () async {
-                  final msg = await syncNow(ref);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(msg)));
-                  }
-                },
-                icon: const Icon(Icons.cloud_sync_rounded, size: 16),
-                label: Text('Sync now', style: label),
-              ),
-            ),
-
-          // ── Restore / Export ──
-          if (ent.cloud && canBackup)
-            _dataRow(
-              d,
-              title: 'Restore / Export',
-              sub: 'Export reports PDF or patient data CSV',
-              action: OutlinedButton(
-                onPressed: () => _showManageSheet(d),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: d.text2,
-                  side: BorderSide(color: d.line),
-                ),
-                child: Text('Manage', style: label),
-              ),
-            ),
-
-          // ── Restore from Cloud (DESTRUCTIVE) ──
-          if (ent.cloud && canBackup)
-            _dataRow(
-              d,
-              title: 'Restore from Cloud',
-              titleColor: d.alert,
-              sub: 'Overwrites ALL local data with the cloud version',
-              action: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: d.alert,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () => _confirmRestore(d),
-                icon: const Icon(Icons.cloud_download_rounded, size: 16),
-                label: Text('Restore', style: label),
-              ),
-            ),
-
-          // ── Sign Out — always ──
           _dataRow(
             d,
-            title: 'Sign Out',
-            titleColor: d.alert,
-            sub: 'Returns to the login screen',
-            action: OutlinedButton.icon(
-              onPressed: () async {
-                final ok = await showDentDialog(
+            title: 'Sync now',
+            sub: 'Send everything on this computer to the cloud',
+            action: _btn(d, 'Sync now', Icons.cloud_sync_rounded, () async {
+              final msg = await syncNow(ref);
+              if (mounted) {
+                ScaffoldMessenger.of(
                   context,
-                  kind: DentDialogKind.warning,
-                  title: 'Sign out?',
-                  message:
-                      'You will be returned to the login screen. Local data stays safe.',
-                  confirmLabel: 'Sign out',
-                  cancelLabel: 'Cancel',
-                );
-                if (ok == true && context.mounted) {
-                  ref.read(authControllerProvider.notifier).logout();
-                }
-              },
-              style: OutlinedButton.styleFrom(
-                foregroundColor: d.alert,
-                side: BorderSide(color: d.alert.withValues(alpha: .4)),
-              ),
-              icon: const Icon(Icons.logout_rounded, size: 16),
-              label: Text('Sign out', style: label),
-            ),
+                ).showSnackBar(SnackBar(content: Text(msg)));
+              }
+            }, kind: _BtnKind.primary),
           ),
+          if (canBackup)
+            _dataRow(
+              d,
+              title: 'Export',
+              sub: 'Reports PDF or the patient list (CSV)',
+              action: _btn(
+                d,
+                'Export…',
+                Icons.file_download_outlined,
+                () => _showManageSheet(d),
+              ),
+            ),
+          if (canBackup)
+            _dataRow(
+              d,
+              title: 'Restore from cloud',
+              sub: 'Replaces everything on this computer with the cloud copy',
+              action: _btn(
+                d,
+                'Restore…',
+                Icons.cloud_download_outlined,
+                () => _confirmRestore(d),
+                kind: _BtnKind.danger,
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  /// Sign out — from the name chip at the top. Same question as before.
+  Future<void> _signOut() async {
+    final ok = await showDentDialog(
+      context,
+      kind: DentDialogKind.warning,
+      title: 'Sign out?',
+      message:
+          'You will be returned to the login screen. Local data stays safe.',
+      confirmLabel: 'Sign out',
+      cancelLabel: 'Cancel',
+    );
+    if (ok == true && mounted) {
+      ref.read(authControllerProvider.notifier).logout();
+    }
+  }
+
+  /// One button style for the whole screen: same height, same corners.
+  Widget _btn(
+    DentColors d,
+    String label,
+    IconData icon,
+    VoidCallback? onPressed, {
+    _BtnKind kind = _BtnKind.normal,
+  }) {
+    final style = switch (kind) {
+      _BtnKind.primary => FilledButton.styleFrom(
+        backgroundColor: d.ice,
+        foregroundColor: AppPalette.onAccent,
+      ),
+      _ => OutlinedButton.styleFrom(
+        foregroundColor: kind == _BtnKind.danger ? d.alert : d.text2,
+        side: BorderSide(
+          color: kind == _BtnKind.danger
+              ? d.alert.withValues(alpha: .45)
+              : d.line,
+        ),
+      ),
+    };
+    final shaped = style.copyWith(
+      minimumSize: const WidgetStatePropertyAll(Size(132, 40)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 16),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+    );
+    final text = Text(
+      label,
+      style: TextStyle(fontSize: 9.5.sp, fontWeight: FontWeight.w600),
+    );
+    final ic = Icon(icon, size: 17);
+    return kind == _BtnKind.primary
+        ? FilledButton.icon(
+            onPressed: onPressed,
+            style: shaped,
+            icon: ic,
+            label: text,
+          )
+        : OutlinedButton.icon(
+            onPressed: onPressed,
+            style: shaped,
+            icon: ic,
+            label: text,
+          );
   }
 
   Future<void> _showManageSheet(DentColors d) async {
@@ -1667,6 +1843,192 @@ class _IdleTimeoutRowState extends ConsumerState<_IdleTimeoutRow> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═════════════════════════ sections & tabs ═════════════════════════
+
+class _Section {
+  const _Section({
+    required this.key,
+    required this.label,
+    required this.icon,
+    required this.blurb,
+    required this.show,
+    required this.left,
+    this.right = _none,
+    this.full = _none,
+  });
+  final String key, label, blurb;
+  final IconData icon;
+
+  /// False when the signed-in person has nothing in this section.
+  final bool show;
+
+  /// Builders, so only the open section's panels are made.
+  final List<Widget> Function() left, right, full;
+
+  static List<Widget> _none() => const [];
+}
+
+/// The row of section tabs: icon + name, the open one tinted. Scrolls
+/// sideways on narrow windows instead of wrapping.
+class _SectionTabs extends StatelessWidget {
+  const _SectionTabs({
+    required this.sections,
+    required this.current,
+    required this.onSelect,
+  });
+  final List<_Section> sections;
+  final String current;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dent;
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: d.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: d.line),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 14,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final s in sections)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: _tab(d, s, s.key == current),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tab(DentColors d, _Section s, bool on) => Tooltip(
+    message: s.blurb,
+    waitDuration: const Duration(milliseconds: 700),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => onSelect(s.key),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        decoration: BoxDecoration(
+          color: on ? d.ice.withValues(alpha: .12) : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: on ? d.ice.withValues(alpha: .35) : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(s.icon, size: 18, color: on ? d.ice : d.text3),
+            const SizedBox(width: 9),
+            Text(
+              s.label,
+              style: TextStyle(
+                color: on ? d.text1 : d.text2,
+                fontSize: 10.sp,
+                fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+enum _BtnKind { normal, primary, danger }
+
+/// The Settings card: small icon tile, title, one grey line, optional
+/// action on the right, then its rows. Same look on every tab.
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    required this.child,
+  });
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dent;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: d.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: d.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: d.ice.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, size: 19, color: d.ice),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: d.text1,
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (subtitle != null && subtitle!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Text(
+                            subtitle!,
+                            style: TextStyle(color: d.text3, fontSize: 9.sp),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+              ],
+            ),
+          ),
+          child,
         ],
       ),
     );
