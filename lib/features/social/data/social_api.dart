@@ -274,6 +274,15 @@ class SocialApi {
     return '${r['authUrl']}';
   }
 
+  /// Disconnects Facebook or Instagram: removed at Zernio (it stops costing)
+  /// and forgotten here.
+  Future<void> disconnect(String platform) async {
+    await _call('zernio-connect', {
+      'platform': platform,
+      'action': 'disconnect',
+    });
+  }
+
   /// Accounts, licence rules, the current plan and recent posts.
   Future<SocialStatus> sync() async {
     final r = await _call('zernio-sync-accounts', {});

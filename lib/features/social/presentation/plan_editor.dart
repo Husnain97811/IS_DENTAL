@@ -4,14 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sizer/sizer.dart';
 import 'package:is_dental/core/constants/views.dart';
-import 'package:is_dental/features/patients/data/photo_compare_image.dart';
-import 'package:is_dental/features/showcase/data/showcase_cases.dart';
+import 'package:is_dental/features/showcase/presentation/widgets/cropped_photo.dart';
 
 import '../data/social_api.dart';
 
 /// New posting plan: Week or Month, a post every 1–7 days at one time, and
 /// a Showcase case chosen for every date. Pictures use the same design as
-/// Showcase → Create a post. Returns true when the plan was scheduled.
+/// Showcase → Create a post. Every post can be previewed, and all of them
+/// are reviewed once more before anything is sent.
+/// The patient's name is shown here to help staff choose — it is never put
+/// on the picture or in the caption. Returns true when the plan was scheduled.
 Future<bool?> showPlanEditor(BuildContext context, SocialStatus status) =>
     showDialog<bool>(
       context: context,
@@ -52,6 +54,13 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
   final Map<int, String> _failed = {};
   bool _working = false;
   String _progress = '';
+
+  /// Finished pictures, so a preview is not drawn twice and Schedule sends
+  /// exactly what was previewed. The key holds everything that changes it.
+  final Map<String, Future<Uint8List>> _renders = {};
+
+  /// patient uuid → name / code, for staff only (watched in build)
+  Map<Object?, ShowcasePatient> _pats = const {};
 
   @override
   void initState() {
@@ -160,12 +169,222 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
     if (picked != null) setState(() => _picks[index] = picked);
   }
 
+  String get _contactOnPicture => _showContact ? _contact.text.trim() : '';
+
+  String _captionFor(ShowcaseCase c) => fillCaption(
+    _template.text,
+    treatment: c.title,
+    duration: c.durationLine,
+    clinic: _clinic,
+    contact: _contactOnPicture,
+  );
+
+  /// The finished post picture for a case, with the current shape / colour /
+  /// contact. Cached; a failed drawing is forgotten so it can be tried again.
+  Future<Uint8List> _render(ShowcaseCase c) {
+    final contact = _contactOnPicture;
+    final key = '${c.id}|${_format.name}|$_accent|$contact|$_clinic';
+    final hit = _renders[key];
+    if (hit != null) return hit;
+    if (_renders.length > 60) _renders.clear();
+    final vault = ref.read(xrayVaultProvider);
+    final f = () async {
+      final photos = await Future.wait([
+        vault.read(c.before),
+        vault.read(c.after),
+      ]);
+      final png = await buildShowcasePng(
+        before: photos[0],
+        after: photos[1],
+        beforeCrop: c.beforeCrop,
+        afterCrop: c.afterCrop,
+        format: _format,
+        clinicName: _clinic,
+        contact: contact,
+        treatment: c.title,
+        duration: c.durationLine,
+        accent: kShowcaseAccents[_accent],
+      );
+      return Uint8List.fromList(png);
+    }();
+    _renders[key] = f;
+    f.catchError((Object _) {
+      _renders.remove(key);
+      return Uint8List(0);
+    });
+    return f;
+  }
+
+  /// One post, as it will appear.
+  Future<void> _preview(int index, DateTime at) async {
+    final c = _picks[index];
+    if (c == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final d = ctx.dent;
+        return Dialog(
+          backgroundColor: d.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 560, maxHeight: 90.h),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Preview · ${_dateText(at)}',
+                          style: TextStyle(
+                            color: d.text1,
+                            fontSize: 12.sp,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.close_rounded, color: d.text3),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: _PostPreview(
+                        image: _render(c),
+                        caption: _captionFor(c),
+                        platforms: widget.status.platforms
+                            .map(_platformName)
+                            .join(' & '),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Every post once more, then Schedule. Nothing is sent before this.
+  Future<void> _reviewAndSchedule() async {
+    final dates = _dates;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final d = ctx.dent;
+        final maxW = 100.w < 900 ? 94.w : (55.w).clamp(620.0, 900.0);
+        return Dialog(
+          backgroundColor: d.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxW, maxHeight: 92.h),
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Check your ${dates.length} posts',
+                    style: TextStyle(
+                      fontFamily: AppFonts.display,
+                      color: d.text1,
+                      fontSize: 14.sp,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'This is exactly what goes on ${widget.status.platforms.map(_platformName).join(' & ')}. '
+                    'Go back to change a case, the caption or the look.',
+                    style: TextStyle(color: d.text3, fontSize: 9.5.sp),
+                  ),
+                  const SizedBox(height: 14),
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: dates.length,
+                      separatorBuilder: (_, __) =>
+                          Divider(height: 28, color: d.line),
+                      itemBuilder: (_, i) {
+                        final c = _picks[i];
+                        if (c == null) return const SizedBox();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${i + 1}.  ${_dateText(dates[i])}',
+                              style: TextStyle(
+                                color: d.text1,
+                                fontSize: 10.5.sp,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            _PostPreview(
+                              image: _render(c),
+                              caption: _captionFor(c),
+                              maxImage: 380,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx, false),
+                        child: Text(
+                          'Back to edit',
+                          style: TextStyle(fontSize: 10.5.sp),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: d.ice,
+                          foregroundColor: AppPalette.onAccent,
+                          minimumSize: const Size(0, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                        ),
+                        icon: const Icon(
+                          Icons.event_available_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          'Schedule ${dates.length} posts',
+                          style: TextStyle(fontSize: 10.5.sp),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (ok == true && mounted) await _schedule();
+  }
+
   Future<void> _schedule() async {
     final api = ref.read(socialApiProvider);
-    final vault = ref.read(xrayVaultProvider);
     final db = ref.read(appDatabaseProvider);
     final messenger = ScaffoldMessenger.of(context);
-    final contact = _showContact ? _contact.text.trim() : '';
     setState(() {
       _working = true;
       _progress = 'Creating the plan…';
@@ -196,29 +415,14 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
       for (final s in todo) {
         n++;
         if (!mounted) return;
-        setState(() => _progress = 'Scheduling ${n} of ${todo.length}…');
+        setState(() => _progress = 'Scheduling $n of ${todo.length}…');
         final c = _picks[s.slot];
         if (c == null) {
           _failed[s.slot] = 'No case chosen';
           continue;
         }
         try {
-          final photos = await Future.wait([
-            vault.read(c.before),
-            vault.read(c.after),
-          ]);
-          final png = await buildShowcasePng(
-            before: photos[0],
-            after: photos[1],
-            beforeCrop: c.beforeCrop,
-            afterCrop: c.afterCrop,
-            format: _format,
-            clinicName: _clinic,
-            contact: contact,
-            treatment: c.title,
-            duration: c.durationLine,
-            accent: kShowcaseAccents[_accent],
-          );
+          final png = await _render(c); // the same picture as the preview
           if (png.length > 4 * 1024 * 1024) {
             _failed[s.slot] = 'Picture too large — try the Square shape';
             continue;
@@ -227,14 +431,8 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
             planId: _planId!,
             slot: s.slot,
             caseId: c.id,
-            caption: fillCaption(
-              _template.text,
-              treatment: c.title,
-              duration: c.durationLine,
-              clinic: _clinic,
-              contact: contact,
-            ),
-            image: Uint8List.fromList(png),
+            caption: _captionFor(c),
+            image: png,
           );
           _done.add(s.slot);
           _failed.remove(s.slot);
@@ -278,6 +476,7 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
   @override
   Widget build(BuildContext context) {
     final d = context.dent;
+    _pats = ref.watch(showcasePatientsProvider).value ?? const {};
     final dates = _dates;
     final locked = _planId != null; // settings can't change once created
     final problem = locked ? null : _problem;
@@ -379,14 +578,16 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
                     child: Text(
                       _working
                           ? _progress
-                          : 'Only consented Showcase cases · no patient name · pictures are deleted from the cloud once posted',
+                          : 'Only consented Showcase cases · patient names are shown here only, never on the post · pictures are deleted from the cloud once posted',
                       style: TextStyle(color: d.text3, fontSize: 9.sp),
                     ),
                   ),
                   FilledButton.icon(
                     onPressed: _working || (problem != null && !locked)
                         ? null
-                        : _schedule,
+                        : locked
+                        ? _schedule // retry: same posts, already reviewed
+                        : _reviewAndSchedule,
                     style: FilledButton.styleFrom(
                       backgroundColor: d.ice,
                       foregroundColor: AppPalette.onAccent,
@@ -399,11 +600,16 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
                             height: 15,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.event_available_rounded, size: 18),
+                        : Icon(
+                            locked
+                                ? Icons.refresh_rounded
+                                : Icons.preview_rounded,
+                            size: 18,
+                          ),
                     label: Text(
                       locked
                           ? 'Retry ${_failed.length} failed'
-                          : 'Schedule ${dates.length} posts',
+                          : 'Review & schedule ${dates.length} posts',
                       style: TextStyle(fontSize: 10.5.sp),
                     ),
                   ),
@@ -577,6 +783,7 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
 
   Widget _dateRow(DentColors d, int i, DateTime at, bool locked) {
     final c = _picks[i];
+    final patient = c == null ? null : _patientLine(_pats, c);
     final failed = _failed[i];
     final done = _done.contains(i);
     return Container(
@@ -607,8 +814,8 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
             ),
           ),
           if (c != null) ...[
-            _Thumb(c: c, size: 44),
-            const SizedBox(width: 10),
+            _BeforeAfter(c: c, height: 52, labels: false),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,6 +826,13 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: d.text1, fontSize: 10.sp),
                   ),
+                  if (patient != null)
+                    Text(
+                      patient,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: d.text2, fontSize: 9.sp),
+                    ),
                   Text(
                     failed ?? (done ? 'Scheduled' : c.durationLine),
                     maxLines: 2,
@@ -644,6 +858,12 @@ class _PlanEditorState extends ConsumerState<_PlanEditor> {
                   fontSize: 9.5.sp,
                 ),
               ),
+            ),
+          if (c != null && !_working)
+            IconButton(
+              tooltip: 'Preview this post',
+              onPressed: () => _preview(i, at),
+              icon: Icon(Icons.visibility_outlined, size: 19, color: d.text2),
             ),
           if (!done && !_working)
             TextButton(
@@ -730,12 +950,14 @@ class _CasePicker extends ConsumerStatefulWidget {
 
 class _CasePickerState extends ConsumerState<_CasePicker> {
   String _q = '';
+  Map<Object?, ShowcasePatient> _pats = const {};
 
   @override
   Widget build(BuildContext context) {
     final d = context.dent;
     final async = ref.watch(showcaseCasesProvider);
-    final maxW = 100.w < 900 ? 94.w : (60.w).clamp(700.0, 980.0);
+    _pats = ref.watch(showcasePatientsProvider).value ?? const {};
+    final maxW = 100.w < 900 ? 94.w : (66.w).clamp(760.0, 1100.0);
     return Dialog(
       backgroundColor: d.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -769,7 +991,7 @@ class _CasePickerState extends ConsumerState<_CasePicker> {
                 decoration: InputDecoration(
                   isDense: true,
                   prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  hintText: 'Search treatment, tooth…',
+                  hintText: 'Search patient, treatment, tooth…',
                   filled: true,
                   fillColor: d.surface2,
                   border: OutlineInputBorder(
@@ -788,7 +1010,14 @@ class _CasePickerState extends ConsumerState<_CasePicker> {
                   ),
                   data: (all) {
                     final here = all.where((c) => c.isLocal).toList();
-                    final list = here.where((c) => c.matches(_q)).toList();
+                    final list = here
+                        .where(
+                          (c) => c.matches(
+                            _q,
+                            patientName: _patientName(_pats, c) ?? '',
+                          ),
+                        )
+                        .toList();
                     final away = all.length - here.length;
                     if (list.isEmpty) {
                       return Center(
@@ -815,10 +1044,10 @@ class _CasePickerState extends ConsumerState<_CasePicker> {
                           child: GridView.builder(
                             gridDelegate:
                                 const SliverGridDelegateWithMaxCrossAxisExtent(
-                                  maxCrossAxisExtent: 220,
-                                  mainAxisSpacing: 12,
-                                  crossAxisSpacing: 12,
-                                  childAspectRatio: .82,
+                                  maxCrossAxisExtent: 330,
+                                  mainAxisSpacing: 14,
+                                  crossAxisSpacing: 14,
+                                  childAspectRatio: 1.18,
                                 ),
                             itemCount: list.length,
                             itemBuilder: (_, i) => _tile(d, list[i]),
@@ -864,10 +1093,10 @@ class _CasePickerState extends ConsumerState<_CasePicker> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _Thumb(c: c),
+                  _BeforeAfter(c: c),
                   if (badge != null)
                     Positioned(
-                      left: 8,
+                      right: 8,
                       top: 8,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -912,6 +1141,28 @@ class _CasePickerState extends ConsumerState<_CasePicker> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: d.text3, fontSize: 9.sp),
                   ),
+                  if (_patientLine(_pats, c) case final p?)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.person_outline_rounded,
+                            size: 13,
+                            color: d.text3,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              p,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: d.text2, fontSize: 9.sp),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -922,55 +1173,169 @@ class _CasePickerState extends ConsumerState<_CasePicker> {
   }
 }
 
-/// The After photo, small. Decoded at thumbnail size so 100 cases stay light.
-class _Thumb extends ConsumerStatefulWidget {
-  const _Thumb({required this.c, this.size});
-  final ShowcaseCase c;
-  final double? size;
-  @override
-  ConsumerState<_Thumb> createState() => _ThumbState();
+// ═════════════════════════ shared bits ═════════════════════════
+
+/// The patient's name for staff — from Showcase's own patient list
+/// (showcasePatientsProvider, watched in build). Only for this screen: it never goes on the picture or in the caption.
+String? _patientName(Map<Object?, ShowcasePatient> pats, ShowcaseCase c) {
+  final p = pats[c.patientUuid];
+  final name = (p?.name ?? '').trim();
+  return name.isEmpty ? null : name;
 }
 
-class _ThumbState extends ConsumerState<_Thumb> {
-  static final _cache = <String, Future<Uint8List>>{};
-  late Future<Uint8List> _bytes;
+/// "Ayesha Khan · #P-0142"
+String? _patientLine(Map<Object?, ShowcasePatient> pats, ShowcaseCase c) {
+  final p = pats[c.patientUuid];
+  if (p == null) return null;
+  final name = (p.name ?? '').trim();
+  final code = (p.code ?? '').trim();
+  if (name.isEmpty) return code.isEmpty ? null : '#$code';
+  return code.isEmpty ? name : '$name · #$code';
+}
 
-  @override
-  void initState() {
-    super.initState();
-    final key = widget.c.after.uuid;
-    if (_cache.length > 150) _cache.clear();
-    _bytes = _cache[key] ??= ref.read(xrayVaultProvider).read(widget.c.after);
-  }
+/// Before | After side by side, with each photo's own crop.
+class _BeforeAfter extends StatelessWidget {
+  const _BeforeAfter({required this.c, this.height, this.labels = true});
+  final ShowcaseCase c;
+  final double? height; // null = fill the space given
+  final bool labels;
 
   @override
   Widget build(BuildContext context) {
     final d = context.dent;
-    final child = FutureBuilder<Uint8List>(
-      future: _bytes,
-      builder: (_, s) => s.hasData
-          ? Image.memory(
-              s.data!,
-              fit: BoxFit.cover,
-              cacheWidth: 300,
-              gaplessPlayback: true,
-            )
-          : Container(
-              color: d.line,
-              alignment: Alignment.center,
-              child: s.hasError
-                  ? Icon(Icons.broken_image_outlined, color: d.text4, size: 18)
-                  : const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+    Widget half(String tag, Widget photo) => Expanded(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(color: d.line, child: photo),
+          if (labels)
+            Positioned(
+              left: 6,
+              bottom: 6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xB30F172A),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  tag,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: .6,
+                  ),
+                ),
+              ),
             ),
+        ],
+      ),
     );
-    if (widget.size == null) return child;
+
+    final pair = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        half('BEFORE', CroppedPhoto(photo: c.before, crop: c.beforeCrop)),
+        Container(width: 2, color: d.surface),
+        half('AFTER', CroppedPhoto(photo: c.after, crop: c.afterCrop)),
+      ],
+    );
+    if (height == null) return pair;
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
-      child: SizedBox(width: widget.size, height: widget.size, child: child),
+      child: SizedBox(width: height! * 2, height: height, child: pair),
+    );
+  }
+}
+
+/// A finished post: the picture exactly as it will be posted, and its caption.
+class _PostPreview extends StatelessWidget {
+  const _PostPreview({
+    required this.image,
+    required this.caption,
+    this.platforms,
+    this.maxImage = 520,
+  });
+  final Future<Uint8List> image;
+  final String caption;
+  final String? platforms;
+  final double maxImage;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = context.dent;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxImage,
+              maxHeight: maxImage,
+            ),
+            child: FutureBuilder<Uint8List>(
+              future: image,
+              builder: (_, s) {
+                if (s.hasData && s.data!.isNotEmpty) {
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      s.data!,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                    ),
+                  );
+                }
+                return AspectRatio(
+                  aspectRatio: 1,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: d.surface2,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: s.hasError || (s.hasData && s.data!.isEmpty)
+                        ? Text(
+                            'Could not draw this picture — are both photos on this computer?',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: d.alert, fontSize: 9.5.sp),
+                          )
+                        : const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: d.surface2,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: d.line),
+          ),
+          child: SelectableText(
+            caption,
+            style: TextStyle(color: d.text1, fontSize: 10.sp, height: 1.4),
+          ),
+        ),
+        if (platforms != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Goes on $platforms',
+              style: TextStyle(color: d.text3, fontSize: 9.sp),
+            ),
+          ),
+      ],
     );
   }
 }

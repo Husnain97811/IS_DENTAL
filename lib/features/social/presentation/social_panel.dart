@@ -5,14 +5,13 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:is_dental/core/constants/views.dart' hide showPlanEditor;
 
 import '../data/social_api.dart';
-import '../data/test_post_image.dart';
 import 'plan_editor.dart';
 
 /// Settings → Social media. Shown only when the licence has the
 /// "Social media posting" add-on (ent.socialPosting).
 ///
 /// Connect the clinic's Facebook Page / Instagram (only the platforms on the
-/// licence), send a test post, and run a posting plan of Showcase cases.
+/// licence) and run a posting plan of Showcase cases.
 /// Connecting and plans need the "Social media posting" permission.
 class SocialPanel extends ConsumerStatefulWidget {
   const SocialPanel({super.key});
@@ -21,17 +20,7 @@ class SocialPanel extends ConsumerStatefulWidget {
 }
 
 class _SocialPanelState extends ConsumerState<SocialPanel> {
-  final _caption = TextEditingController(
-    text: 'Test post from DentOS — please ignore.',
-  );
-  String? _busy; // 'facebook' · 'instagram' · 'post' · a post id
-  SocialPost? _last;
-
-  @override
-  void dispose() {
-    _caption.dispose();
-    super.dispose();
-  }
+  String? _busy; // 'facebook' · 'instagram' · 'cancel'
 
   void _say(ScaffoldMessengerState m, String text) =>
       m.showSnackBar(SnackBar(content: Text(text)));
@@ -54,6 +43,51 @@ class _SocialPanelState extends ConsumerState<SocialPanel> {
       if (!mounted) return;
       setState(() => _busy = null);
       _say(messenger, e is SocialError ? e.message : 'Could not connect: $e');
+    }
+  }
+
+  /// Remove the account from DentOS and from Zernio (after a confirm).
+  Future<void> _disconnect(String platform) async {
+    final api = ref.read(socialApiProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final name = platform == 'facebook' ? 'Facebook Page' : 'Instagram';
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Disconnect $name?'),
+        content: Text(
+          'DentOS will stop posting to $name, including scheduled posts of a '
+          'posting plan. Posts already on $name stay there. You can connect '
+          'again any time.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Keep it'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: context.dent.alert),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    setState(() => _busy = platform);
+    try {
+      await api.disconnect(platform);
+      if (!mounted) return;
+      setState(() => _busy = null);
+      _say(messenger, '$name disconnected.');
+      ref.invalidate(socialStatusProvider);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = null);
+      _say(
+        messenger,
+        e is SocialError ? e.message : 'Could not disconnect: $e',
+      );
     }
   }
 
@@ -85,61 +119,6 @@ class _SocialPanelState extends ConsumerState<SocialPanel> {
     );
     if (done == true && mounted) ref.invalidate(socialStatusProvider);
   }
-
-  Future<void> _sendTest() async {
-    final api = ref.read(socialApiProvider);
-    final messenger = ScaffoldMessenger.of(context);
-    final clinicName =
-        ref.read(licenseControllerProvider).value?.license?.clinicName ?? '';
-    final caption = _caption.text.trim();
-    if (caption.isEmpty) {
-      _say(messenger, 'Write a caption first.');
-      return;
-    }
-    setState(() => _busy = 'post');
-    try {
-      final image = await buildTestPostImage(clinicName);
-      final post = await api.post(caption: caption, image: image);
-      if (!mounted) return;
-      setState(() {
-        _busy = null;
-        _last = post;
-      });
-      _say(messenger, _statusText(post));
-      ref.invalidate(socialStatusProvider);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = null);
-      _say(messenger, e is SocialError ? e.message : 'Could not post: $e');
-    }
-  }
-
-  Future<void> _check(SocialPost p) async {
-    final api = ref.read(socialApiProvider);
-    final messenger = ScaffoldMessenger.of(context);
-    setState(() => _busy = p.id);
-    try {
-      final fresh = await api.checkPost(p.id);
-      if (!mounted) return;
-      setState(() {
-        _busy = null;
-        if (_last?.id == fresh.id) _last = fresh;
-      });
-      _say(messenger, _statusText(fresh));
-      ref.invalidate(socialStatusProvider);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _busy = null);
-      _say(messenger, e is SocialError ? e.message : '$e');
-    }
-  }
-
-  static String _statusText(SocialPost p) => switch (p.status) {
-    'published' => 'Posted.',
-    'partial' => 'Posted on some platforms only — see the error below.',
-    'failed' => 'Posting failed${p.error == null ? '.' : ': ${p.error}'}',
-    _ => 'Still publishing — press "Check" in a minute.',
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -240,10 +219,6 @@ class _SocialPanelState extends ConsumerState<SocialPanel> {
 
   Widget _content(DentColors d, SocialStatus s) {
     final canEdit = ref.watch(canProvider(Perm.scheduleSocial));
-    final posts = [
-      if (_last != null) _last!,
-      ...s.recent.where((p) => p.id != _last?.id),
-    ].take(5).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -293,97 +268,6 @@ class _SocialPanelState extends ConsumerState<SocialPanel> {
         // ── posting plan ──
         _planSection(d, s, canEdit),
 
-        // ── test post ──
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
-          child: Text(
-            'Test post',
-            style: TextStyle(
-              color: d.text1,
-              fontSize: 11.sp,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _caption,
-                  minLines: 1,
-                  maxLines: 3,
-                  maxLength: 2200,
-                  style: TextStyle(fontSize: 10.sp, color: d.text1),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    filled: true,
-                    fillColor: d.surface2,
-                    counterText: '',
-                    hintText: 'Caption',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: d.line),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: d.line),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                onPressed: _busy != null || !s.anyConnected || !canEdit
-                    ? null
-                    : _sendTest,
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-                icon: _busy == 'post'
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.send_rounded, size: 18),
-                label: Text(
-                  _busy == 'post' ? 'Posting…' : 'Send test post',
-                  style: TextStyle(fontSize: 10.sp),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
-          child: Text(
-            s.anyConnected
-                ? 'Posts a plain test image with this caption to every connected account. It can take up to 20 seconds.'
-                : 'Connect at least one account first.',
-            style: TextStyle(color: d.text3, fontSize: 9.5.sp),
-          ),
-        ),
-
-        // ── recent test posts ──
-        if (posts.isNotEmpty) ...[
-          Divider(height: 1, color: d.line),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 10, 18, 4),
-            child: Text(
-              'Recent test posts',
-              style: TextStyle(
-                color: d.text3,
-                fontSize: 9.5.sp,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          for (final p in posts) _postRow(d, p),
-        ],
         const SizedBox(height: 6),
       ],
     );
@@ -444,14 +328,33 @@ class _SocialPanelState extends ConsumerState<SocialPanel> {
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : OutlinedButton(
-                  onPressed: _busy != null || !canEdit
-                      ? null
-                      : () => _connect(platform),
-                  child: Text(
-                    connected ? 'Reconnect' : 'Connect',
-                    style: TextStyle(fontSize: 10.sp),
-                  ),
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (account != null)
+                      TextButton(
+                        onPressed: _busy != null || !canEdit
+                            ? null
+                            : () => _disconnect(platform),
+                        style: TextButton.styleFrom(foregroundColor: d.alert),
+                        child: Text(
+                          'Disconnect',
+                          style: TextStyle(fontSize: 10.sp),
+                        ),
+                      ),
+                    if (!connected) ...[
+                      const SizedBox(width: 6),
+                      OutlinedButton(
+                        onPressed: _busy != null || !canEdit
+                            ? null
+                            : () => _connect(platform),
+                        child: Text(
+                          expired ? 'Reconnect' : 'Connect',
+                          style: TextStyle(fontSize: 10.sp),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
         ],
       ),
@@ -670,107 +573,5 @@ class _SocialPanelState extends ConsumerState<SocialPanel> {
     final h = int.tryParse(p.first) ?? 0;
     final mm = p.length > 1 ? p[1] : '00';
     return '${h % 12 == 0 ? 12 : h % 12}:$mm ${h >= 12 ? 'PM' : 'AM'}';
-  }
-
-  Widget _postRow(DentColors d, SocialPost p) {
-    final tone = switch (p.status) {
-      'published' => d.tealDeep,
-      'partial' => d.warn,
-      'failed' => d.alert,
-      _ => d.ice,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: d.line)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 86,
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: tone.withValues(alpha: .12),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              p.status.toUpperCase(),
-              style: TextStyle(
-                color: tone,
-                fontSize: 8.sp,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  p.createdAt == null ? '' : _when(p.createdAt!),
-                  style: TextStyle(color: d.text3, fontSize: 9.sp),
-                ),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final r in p.results)
-                      if (r.url != null && r.url!.isNotEmpty)
-                        TextButton.icon(
-                          onPressed: () => launchUrl(
-                            Uri.parse(r.url!),
-                            mode: LaunchMode.externalApplication,
-                          ),
-                          icon: const Icon(Icons.open_in_new_rounded, size: 14),
-                          label: Text(
-                            'Open on ${r.platform}',
-                            style: TextStyle(fontSize: 9.5.sp),
-                          ),
-                        ),
-                  ],
-                ),
-                if (p.error != null && p.error!.isNotEmpty)
-                  Text(
-                    p.error!,
-                    style: TextStyle(color: d.alert, fontSize: 9.sp),
-                  ),
-              ],
-            ),
-          ),
-          if (p.waiting)
-            _busy == p.id
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : TextButton(
-                    onPressed: _busy != null ? null : () => _check(p),
-                    child: Text('Check', style: TextStyle(fontSize: 10.sp)),
-                  ),
-        ],
-      ),
-    );
-  }
-
-  static String _when(DateTime t) {
-    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
-    const m = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${t.day} ${m[t.month - 1]} · $h:${t.minute.toString().padLeft(2, '0')} ${t.hour >= 12 ? 'PM' : 'AM'}';
   }
 }
