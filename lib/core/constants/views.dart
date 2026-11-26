@@ -139,3 +139,5 @@ export 'package:is_dental/features/showcase/data/showcase_cases.dart';
 export 'package:is_dental/features/patients/presentation/patient_detail_route.dart';
 export 'package:is_dental/core/router/app_routes.dart';
 export 'package:is_dental/core/router/nav_destinations.dart';
+export 'package:is_dental/features/cash/data/cash_repository.dart';
+export 'package:is_dental/features/help/data/help_repository.dart';

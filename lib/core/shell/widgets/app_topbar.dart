@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:is_dental/core/shell/widgets/account_chip.dart';
 import 'package:is_dental/features/calls/data/call_board.dart';
+import 'package:is_dental/features/help/presentation/help_panel.dart';
 import 'package:is_dental/features/hub/presentation/hub_entry.dart';
 import '../../constants/views.dart';
 
@@ -519,6 +520,13 @@ class _AppTopbarState extends ConsumerState<AppTopbar> {
                       ),
                       SizedBox(width: gap),
                     ],
+                    _iconBtn(
+                      context,
+                      Icons.help_outline_rounded,
+                      () => openHelp(context, route: route),
+                      tooltip: 'Help (F1)',
+                    ),
+                    SizedBox(width: gap),
                     _notificationBell(context, notifs),
                     ReportingHubButton(compact: compact, gap: gap),
                     // DB status is a system detail — only where system
@@ -534,8 +542,10 @@ class _AppTopbarState extends ConsumerState<AppTopbar> {
                       SizedBox(width: gap),
                       _primaryButton(context, ref, compact: compact),
                     ],
-                    SizedBox(width: gap),
-                    AccountChip(compact: compact),
+                    if (route == AppRoutes.settings) ...[
+                      SizedBox(width: gap),
+                      AccountChip(compact: compact),
+                    ],
                   ],
                 ),
               );
@@ -1430,65 +1440,65 @@ class _DbStatusButton extends ConsumerWidget {
 //     super.dispose();
 //   }
 
-  /// Invalidate the providers the current screen depends on, so it re-reads
-  /// fresh local data. Also fires a cloud sync so the newest data is pulled.
-  // Future<void> _refresh() async {
-  //   if (_busy) return;
-  //   setState(() => _busy = true);
-  //   _spin.repeat();
+/// Invalidate the providers the current screen depends on, so it re-reads
+/// fresh local data. Also fires a cloud sync so the newest data is pulled.
+// Future<void> _refresh() async {
+//   if (_busy) return;
+//   setState(() => _busy = true);
+//   _spin.repeat();
 
-  //   // 1. sync (pull latest from cloud) — non-fatal if offline
-  //   try {
-  //     await syncNow(ref);
-  //   } catch (_) {}
+//   // 1. sync (pull latest from cloud) — non-fatal if offline
+//   try {
+//     await syncNow(ref);
+//   } catch (_) {}
 
-  //   // 2. invalidate providers so every screen re-reads fresh local data
-  //   ref.invalidate(patientsStreamProvider);
-  //   ref.invalidate(invoicesStreamProvider);
-  //   ref.invalidate(inventoryStreamProvider);
-  //   ref.invalidate(treatmentsStreamProvider);
-  //   ref.invalidate(appointmentsForDayProvider);
-  //   // month appts for the currently viewed month
-  //   final vm = ref.read(viewedMonthProvider);
-  //   ref.invalidate(
-  //     appointmentsForMonthProvider((year: vm.year, month: vm.month)),
-  //   );
+//   // 2. invalidate providers so every screen re-reads fresh local data
+//   ref.invalidate(patientsStreamProvider);
+//   ref.invalidate(invoicesStreamProvider);
+//   ref.invalidate(inventoryStreamProvider);
+//   ref.invalidate(treatmentsStreamProvider);
+//   ref.invalidate(appointmentsForDayProvider);
+//   // month appts for the currently viewed month
+//   final vm = ref.read(viewedMonthProvider);
+//   ref.invalidate(
+//     appointmentsForMonthProvider((year: vm.year, month: vm.month)),
+//   );
 
-  //   _spin.stop();
-  //   _spin.reset();
-  //   if (mounted) {
-  //     setState(() => _busy = false);
-  //     ScaffoldMessenger.of(context).showSnackBar(
-  //       SnackBar(
-  //         content: Text('Refreshed ${widget.destination.title.toLowerCase()}'),
-  //         duration: const Duration(seconds: 1),
-  //       ),
-  //     );
-  //   }
-  // }
+//   _spin.stop();
+//   _spin.reset();
+//   if (mounted) {
+//     setState(() => _busy = false);
+//     ScaffoldMessenger.of(context).showSnackBar(
+//       SnackBar(
+//         content: Text('Refreshed ${widget.destination.title.toLowerCase()}'),
+//         duration: const Duration(seconds: 1),
+//       ),
+//     );
+//   }
+// }
 
-  // @override
-  // Widget build(BuildContext context) {
-  //   final d = context.dent;
-  //   return Material(
-  //     color: d.surface,
-  //     borderRadius: BorderRadius.circular(12),
-  //     child: InkWell(
-  //       borderRadius: BorderRadius.circular(12),
-  //       onTap: _refresh,
-  //       child: Container(
-  //         width: 20.sp,
-  //         height: 20.sp,
-  //         decoration: BoxDecoration(
-  //           borderRadius: BorderRadius.circular(12),
-  //           border: Border.all(color: d.line),
-  //         ),
-  //         child: RotationTransition(
-  //           turns: _spin,
-  //           child: Icon(Icons.refresh_rounded, size: 14.sp, color: d.text3),
-  //         ),
-  //       ),
-  //     ),
-  //   );
-  // }
+// @override
+// Widget build(BuildContext context) {
+//   final d = context.dent;
+//   return Material(
+//     color: d.surface,
+//     borderRadius: BorderRadius.circular(12),
+//     child: InkWell(
+//       borderRadius: BorderRadius.circular(12),
+//       onTap: _refresh,
+//       child: Container(
+//         width: 20.sp,
+//         height: 20.sp,
+//         decoration: BoxDecoration(
+//           borderRadius: BorderRadius.circular(12),
+//           border: Border.all(color: d.line),
+//         ),
+//         child: RotationTransition(
+//           turns: _spin,
+//           child: Icon(Icons.refresh_rounded, size: 14.sp, color: d.text3),
+//         ),
+//       ),
+//     ),
+//   );
+// }
 // }
